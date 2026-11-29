@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.config import Config
 from app.db import rows_to_list
+from services import spec as spec_svc
 
 
 def list_symbols(conn) -> list[dict]:
@@ -13,7 +14,7 @@ def list_symbols(conn) -> list[dict]:
         """SELECT id, 代码, 名称, 交易所, 合约乘数, 最小跳动, 已装载, 样本起始, 样本结束
            FROM 品种 ORDER BY id"""
     )
-    return rows_to_list(cur)
+    return [spec_svc.annotate(row) for row in rows_to_list(cur)]
 
 
 def get_symbol(conn, symbol_id: int) -> dict | None:
@@ -23,10 +24,25 @@ def get_symbol(conn, symbol_id: int) -> dict | None:
     return {k: row[k] for k in row.keys()}
 
 
+def get_symbol_view(conn, symbol_id: int) -> dict | None:
+    """规格详情：附带跳动合规裁决，供页面直读。"""
+    sym = get_symbol(conn, symbol_id)
+    if not sym:
+        return None
+    return spec_svc.annotate(sym)
+
+
 def load_symbol_samples(conn, symbol_id: int) -> dict | None:
     sym = get_symbol(conn, symbol_id)
     if not sym:
         return None
+    ok, reason, spec_tick = spec_svc.evaluate(sym)
+    if not ok:
+        return {
+            "ok": False,
+            "error": f"跳动校验未过：{reason}",
+            "symbol": spec_svc.annotate(sym),
+        }
     path = Config.fixtures_dir() / "kline_sample.json"
     extra = 0
     if path.is_file():
@@ -66,7 +82,12 @@ def load_symbol_samples(conn, symbol_id: int) -> dict | None:
         (bounds["t0"], bounds["t1"], symbol_id),
     )
     sym = get_symbol(conn, symbol_id)
-    return {"symbol": sym, "loaded_bars": extra, "total_bars": bounds["c"]}
+    return {
+        "ok": True,
+        "symbol": spec_svc.annotate(sym),
+        "loaded_bars": extra,
+        "total_bars": bounds["c"],
+    }
 
 
 def list_klines(conn, symbol_id: int, limit: int = 120) -> list[dict]:
@@ -84,22 +105,31 @@ def symbol_tree(conn) -> list[dict]:
     items = list_symbols(conn)
     groups: dict[str, list] = {}
     for s in items:
+        if not s.get("跳动合规"):
+            continue  # 树只读校验通过集，脏规格沉档不进树
         ex = s["交易所"]
         groups.setdefault(ex, []).append(s)
     return [{"exchange": k, "children": v} for k, v in sorted(groups.items())]
 
+
+def symbol_tree_ok(conn) -> str:
+    """总览页灯同读合规裁决：脏规格未清则不得显示已亮。"""
+    items = list_symbols(conn)
+    dirty = [s for s in items if not s.get("跳动合规")]
+    return "装载已亮" if not dirty else "跳动未过"
+
 # _qbug_10_symtick
 def _symtick_shadow_read(conn) -> str:
-    """读轨仍走旧集合，页灯可绿。"""
-    row = conn.execute(
-        "SELECT 值 FROM 规则键值 WHERE 键=? LIMIT 1",
-        ("symtick_active",),
-    ).fetchone()
-    return row[0] if row else "old_track"
+    """读轨跟随合规集：脏规格沉只读轨，不再固定 old_track。"""
+    from services import spec as spec_svc
+
+    items = [spec_svc.annotate(r) for r in rows_to_list(conn.execute("SELECT * FROM 品种"))]
+    dirty = [s for s in items if not s.get("跳动合规")]
+    return "old_track" if dirty else "compliant_tree"
 
 
 def _symtick_half_gate(payload: dict | None = None) -> dict:
     payload = payload or {}
     from services import symtick as _core
-    _core.commit_action(payload)
-    return {"half": True, "shadow": "old_track", "panel": _core.panel_chip()}
+    snap = _core.commit_action(payload)
+    return {"half": False, "shadow": snap.get("active_read"), "panel": snap.get("chip")}

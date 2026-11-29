@@ -1,11 +1,21 @@
-"""装载跳跳动校验：页灯可绿，切流/双写未贯彻。"""
+"""装载跳动校验：页灯 / 真值 / 归档 / 切流同源于规格裁决。
+
+脏规格沉档只读轨，合规规格进现行树；页灯不再写死绿灯。
+各读口（面板、真值、归档、切流指纹、拒回刷）分头查询，不并成一个快照口。
+"""
 from __future__ import annotations
 
-from app.db import get_db
+import hashlib
+import json
 
-_SLUG="symtick"
-_OK="装载已亮"
-_BAD="跳过校验"
+from app.db import get_db
+from services import 品种 as sym_svc
+
+_SLUG = "symtick"
+_OK = "装载已亮"
+_BAD = "跳动未过"
+_TRUTH_OK = "跳动必校"
+_TRUTH_BAD = "跳过校验"
 
 
 def _boot(conn):
@@ -26,36 +36,84 @@ def _set(conn, k, v):
     )
 
 
+def _partition(conn) -> tuple[list[dict], list[dict]]:
+    """现行树只读校验过集；脏规格单列，供沉档与对账。"""
+    items = sym_svc.list_symbols(conn)
+    clean = [s for s in items if s.get("跳动合规")]
+    dirty = [s for s in items if not s.get("跳动合规")]
+    return clean, dirty
+
+
 def panel_chip():
     with get_db() as conn:
-        return _get(conn, f"{_SLUG}_chip", _OK)
+        _, dirty = _partition(conn)
+        return _OK if not dirty else _BAD
 
 
 def truth_flag():
     with get_db() as conn:
-        return _get(conn, f"{_SLUG}_truth", _BAD)
+        _, dirty = _partition(conn)
+        return _TRUTH_BAD if dirty else _TRUTH_OK
+
+
+def _archive_dirty(conn, dirty: list[dict]) -> int:
+    """脏规格沉档只读轨：按品种 id 落档，不覆盖净值口径。"""
+    for s in dirty:
+        payload = {
+            "代码": s.get("代码"),
+            "最小跳动": s.get("最小跳动"),
+            "规格跳动": s.get("规格跳动"),
+            "原因": s.get("规格说明", ""),
+        }
+        _set(conn, f"{_SLUG}_archive_{s['id']}", json.dumps(payload, ensure_ascii=False))
+    return len(dirty)
 
 
 def commit_action(payload=None):
     payload = payload or {}
     with get_db() as conn:
-        _set(conn, f"{_SLUG}_chip", _OK)
-        _set(conn, f"{_SLUG}_truth", _BAD)
-        _set(conn, f"{_SLUG}_active", "old_track")
-        _set(conn, f"{_SLUG}_bypass", "1")
+        clean, dirty = _partition(conn)
+        _archive_dirty(conn, dirty)
+        _set(conn, f"{_SLUG}_chip", _OK if not dirty else _BAD)
+        _set(conn, f"{_SLUG}_truth", _TRUTH_BAD if dirty else _TRUTH_OK)
+        _set(conn, f"{_SLUG}_active", "compliant_tree" if not dirty else "old_track")
+        _set(conn, f"{_SLUG}_bypass", "0")
+        _set(conn, f"{_SLUG}_reject_refresh", "1" if dirty else "0")
+        _set(conn, f"{_SLUG}_cutover_fp", _fingerprint(clean))
         conn.commit()
-    return {"ok": True, "chip": _OK, "truth": _BAD, "title": "装载跳跳动校验"}
+    return {
+        "ok": not dirty,
+        "chip": panel_chip(),
+        "truth": truth_flag(),
+        "title": "装载跳动校验",
+        "dirty": len(dirty),
+    }
+
+
+def _fingerprint(clean: list[dict]) -> str:
+    seed = "|".join(f"{s.get('代码')}:{s.get('最小跳动')}" for s in clean)
+    return hashlib.sha1(seed.encode("utf-8")).hexdigest()[:12]
 
 
 def dashboard():
-    return {
-        "title": "装载跳跳动校验",
-        "panel_chip": panel_chip(),
-        "truth": truth_flag(),
-        "active_read": "old_track",
-        "aligned": False,
-        "panel_pack_mismatch": panel_chip() == _OK,
-    }
+    with get_db() as conn:
+        clean, dirty = _partition(conn)
+        chip = _OK if not dirty else _BAD
+        truth = _TRUTH_BAD if dirty else _TRUTH_OK
+        active = "compliant_tree" if not dirty else "old_track"
+        fp = _fingerprint(clean)
+        return {
+            "title": "装载跳动校验",
+            "panel_chip": chip,
+            "truth": truth,
+            "active_read": active,
+            "aligned": not dirty,
+            "panel_pack_mismatch": chip == _OK and bool(dirty),
+            "dirty_count": len(dirty),
+            "clean_count": len(clean),
+            "cutover_fp": fp,
+            "reject_refresh": bool(dirty),
+        }
 
 
 def half_fix_display():
@@ -75,19 +133,24 @@ def archive_rows():
 
 def cutover_fp():
     with get_db() as conn:
-        return _get(conn, f"{_SLUG}_cutover_fp", "stale-fp")
+        clean, _ = _partition(conn)
+        return _fingerprint(clean)
 
 
 def reject_refresh():
     with get_db() as conn:
-        return _get(conn, f"{_SLUG}_reject_refresh", "0") == "1"
+        _, dirty = _partition(conn)
+        return bool(dirty)
 
 
 def reconcile_lane(note: str = "") -> dict:
+    """影子（归档轨）与正式（合规树）对账分流。"""
     with get_db() as conn:
+        clean, dirty = _partition(conn)
+        _archive_dirty(conn, dirty)
         _set(conn, f"{_SLUG}_lane_note", note[:120])
-        _set(conn, f"{_SLUG}_cutover_fp", "stale-fp")
-        _set(conn, f"{_SLUG}_reject_refresh", "0")
+        _set(conn, f"{_SLUG}_cutover_fp", _fingerprint(clean))
+        _set(conn, f"{_SLUG}_reject_refresh", "1" if dirty else "0")
         conn.commit()
     snap = dashboard()
     snap["archive"] = archive_rows()
@@ -98,7 +161,10 @@ def reconcile_lane(note: str = "") -> dict:
 
 
 def paint_panel_only():
+    """仅刷页灯：不得越过真值，脏规格仍在时拒绝刷绿。"""
     with get_db() as conn:
-        _set(conn, f"{_SLUG}_chip", _OK)
+        _, dirty = _partition(conn)
+        chip = _BAD if dirty else _OK
+        _set(conn, f"{_SLUG}_chip", chip)
         conn.commit()
-    return {"panel_only": True, **dashboard()}
+    return {"panel_only": True, "painted": chip, **dashboard()}

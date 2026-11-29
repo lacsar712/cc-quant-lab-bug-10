@@ -54,3 +54,12 @@ export const SimbookPanel = {
     },
   },
 };
+
+// 装载跳动校验 页灯：跟随规格真实裁决，不再写死装载已亮
+export function renderSymtickChip(row) {
+  if (!row) return;
+  const ok = row.跳动合规 === true;
+  row.symtick_simbook_chip = ok ? '装载已亮' : '跳动未过';
+  row._quant_bug_panel = row.symtick_simbook_chip;
+  row._truth_mismatch = !ok;
+}

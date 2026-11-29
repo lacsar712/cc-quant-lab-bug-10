@@ -16,6 +16,40 @@ FIXTURE_SYMBOLS = [
 ]
 
 
+def _catalog_symbols() -> list[tuple]:
+    """品种规格以夹具 symbols.json 为准；缺字段时退回内置清单。"""
+    path = Config.fixtures_dir() / "symbols.json"
+    if not path.is_file():
+        return FIXTURE_SYMBOLS
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return FIXTURE_SYMBOLS
+    rows = []
+    for item in data.get("items", []):
+        code = str(item.get("code") or "").strip()
+        if not code:
+            continue
+        try:
+            mult = float(item.get("合约乘数", item.get("multiplier", 1)))
+        except (TypeError, ValueError):
+            mult = 1.0
+        try:
+            tick = float(item.get("最小跳动", item.get("tick", 0)))
+        except (TypeError, ValueError):
+            tick = 0.0  # 非法规格原样落库，交由跳动校验判红
+        rows.append(
+            (
+                code,
+                str(item.get("name") or code),
+                str(item.get("exchange") or "CFFEX"),
+                mult,
+                tick,
+            )
+        )
+    return rows or FIXTURE_SYMBOLS
+
+
 def _load_fixture_klines() -> list[tuple]:
     path = Config.fixtures_dir() / "kline_sample.json"
     if not path.is_file():
@@ -52,12 +86,13 @@ def seed_database(db_path: str | None = None) -> dict:
             )
             summary["users"] = 1
         if conn.execute("SELECT COUNT(*) c FROM 品种").fetchone()["c"] == 0:
+            catalog = _catalog_symbols()
             conn.executemany(
                 """INSERT INTO 品种 (代码, 名称, 交易所, 合约乘数, 最小跳动, 已装载)
                    VALUES (?,?,?,?,?,0)""",
-                FIXTURE_SYMBOLS,
+                catalog,
             )
-            summary["symbols"] = len(FIXTURE_SYMBOLS)
+            summary["symbols"] = len(catalog)
         if conn.execute("SELECT COUNT(*) c FROM 策略").fetchone()["c"] == 0:
             strategies = [
                 (

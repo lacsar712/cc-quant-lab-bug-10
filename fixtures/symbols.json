@@ -1,10 +1,11 @@
 {
   "catalog": "hengchi-offline",
   "items": [
-    {"code": "IF主连", "name": "沪深300股指期货", "exchange": "CFFEX"},
-    {"code": "AU主连", "name": "黄金期货", "exchange": "SHFE"},
-    {"code": "RB主连", "name": "螺纹钢期货", "exchange": "SHFE"},
-    {"code": "SC主连", "name": "原油期货", "exchange": "INE"},
-    {"code": "M主连", "name": "豆粕期货", "exchange": "DCE"}
+    {"code": "IF主连", "name": "沪深300股指期货", "exchange": "CFFEX", "合约乘数": 300, "最小跳动": 0.2},
+    {"code": "AU主连", "name": "黄金期货", "exchange": "SHFE", "合约乘数": 1000, "最小跳动": 0.02},
+    {"code": "RB主连", "name": "螺纹钢期货", "exchange": "SHFE", "合约乘数": 10, "最小跳动": 1.0},
+    {"code": "SC主连", "name": "原油期货", "exchange": "INE", "合约乘数": 1000, "最小跳动": 0.1},
+    {"code": "M主连", "name": "豆粕期货", "exchange": "DCE", "合约乘数": 10, "最小跳动": 1.0},
+    {"code": "脏跳动主连", "name": "脏跳动测试品种", "exchange": "SHFE", "合约乘数": 10, "最小跳动": 0}
   ]
 }

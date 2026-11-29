@@ -130,7 +130,10 @@ const App = {
     async loadSamples(sym) {
       try {
         const r = await api.loadSymbol(sym.id);
-        this.toast = `已装载 ${sym.代码}，新增 ${r.loaded_bars} 根K线`;
+        const spec = r.symbol || {};
+        const tick = spec.规格跳动 === null || spec.规格跳动 === undefined ? "—" : spec.规格跳动;
+        const verdict = spec.跳动合规 ? "合规" : `不合规：${spec.规格说明 || "规格未过"}`;
+        this.toast = `已装载 ${sym.代码}，新增 ${r.loaded_bars} 根K线 · 最小跳动 ${tick}（${verdict}）`;
         await this.bootstrap();
       } catch (e) {
         this.toast = e.message;

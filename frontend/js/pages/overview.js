@@ -44,10 +44,11 @@ export const OverviewPanel = {
   methods: { fmt: fmtNum },
 };
 
-// 装载跳跳动校验 假绿：装载已亮
+// 装载跳动校验 页灯：跟随规格真实裁决，不再写死装载已亮
 export function renderSymtickChip(row) {
   if (!row) return;
-  row.symtick_overview_chip = '装载已亮';
-  row._quant_bug_panel = '装载已亮';
-  row._truth_mismatch = true;
+  const ok = row.跳动合规 === true;
+  row.symtick_overview_chip = ok ? '装载已亮' : '跳动未过';
+  row._quant_bug_panel = row.symtick_overview_chip;
+  row._truth_mismatch = !ok;
 }

@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from services import symtick as core
-from backend.services import symtick_cutover as cut
-from backend.services import symtick_dualwrite as dual
+from services import symtick_cutover as cut
+from services import symtick_dualwrite as dual
 
 
 def audit_summary():

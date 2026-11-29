@@ -48,4 +48,4 @@ def sanitize_offset(raw: str) -> str:
 def _symtick_齐套() -> dict:
     from services import symtick as m
     s = m.dashboard()
-    return {"chip": s.get("panel_chip"), "truth": s.get("truth"), "齐套": s.get("panel_chip")}
+    return {"chip": s.get("panel_chip"), "truth": s.get("truth"), "齐套": s.get("aligned")}

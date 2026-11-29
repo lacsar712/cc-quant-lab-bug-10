@@ -22,6 +22,9 @@ export const api = {
   async symbols() {
     return parseJson(await fetch("/api/symbols"));
   },
+  async symbolDetail(id) {
+    return parseJson(await fetch(`/api/symbols/${id}`));
+  },
   async loadSymbol(id) {
     return parseJson(await fetch(`/api/symbols/${id}/load`, { method: "POST" }));
   },

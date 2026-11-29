@@ -165,6 +165,18 @@ async def api_symbols():
         return jsonify({"items": sym_svc.list_symbols(conn)})
 
 
+@app.get("/api/symbols/<int:symbol_id>")
+async def api_symbol_detail(symbol_id: int):
+    gate = _auth_json()
+    if gate:
+        return gate
+    with get_db() as conn:
+        item = sym_svc.get_symbol_view(conn, symbol_id)
+    if not item:
+        return jsonify({"detail": "品种不存在"}), 404
+    return jsonify(item)
+
+
 @app.post("/api/symbols/<int:symbol_id>/load")
 async def api_load_symbol(symbol_id: int):
     gate = _auth_json()
@@ -174,6 +186,8 @@ async def api_load_symbol(symbol_id: int):
         result = sym_svc.load_symbol_samples(conn, symbol_id)
     if not result:
         return jsonify({"detail": "品种不存在"}), 404
+    if not result.get("ok", True):
+        return jsonify(result), 400
     return jsonify(result)
 
 

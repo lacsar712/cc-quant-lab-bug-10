@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from app.config import Config
 from app.db import rows_to_list
+from services import 品种 as sym_svc
 
 
 def lab_overview(conn) -> dict:
@@ -18,7 +19,7 @@ def lab_overview(conn) -> dict:
         "offline": True,
         "counts": counts,
         "open_alerts": open_alerts,
-        "symtick_chip": "假绿",
+        "symtick_chip": sym_svc.symbol_tree_ok(conn),
         "main_chain": [
             "装载品种与K线样本",
             "登记策略参数匣",
